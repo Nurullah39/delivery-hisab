@@ -1,0 +1,62 @@
+# ডেলিভারি হিসাব — ক্লাউডে APK বানানোর workflow
+# ব্যবহার: এই app ফোল্ডারটাই GitHub রিপোজিটরির মূল (root) হতে হবে।
+# গোপন তথ্য (keystore, পাসওয়ার্ড) কোডে লেখা যাবে না — GitHub Secrets-এ রাখতে হবে।
+name: Build Delivery Hisab APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: কোড নেওয়া
+        uses: actions/checkout@v4
+
+      - name: Java বসানো
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Flutter বসানো
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: android ফোল্ডার না থাকলে তৈরি
+        # নাম Delivery Hisab (ব্যবহারকারী বেছেছেন ১ জানুয়ারি ২০২৭)।
+        # applicationId com.ordernao.deliveryhisab পরের ধাপে
+        # tool/patch_android.py দিয়ে বসানো হয়; প্রকাশের পর বদলানো যায় না।
+        run: |
+          if [ ! -d android ]; then
+            flutter create --platforms=android --org com.ordernao --project-name delivery_hisab .
+          fi
+
+      - name: Android সেটিং বসানো (নাম, applicationId, নোটিফিকেশন, ফিঙ্গারপ্রিন্ট)
+        run: python3 tool/patch_android.py
+
+      - name: প্যাকেজ আনা
+        run: flutter pub get
+
+      - name: কোড যাচাই
+        run: |
+          rm -f test/widget_test.dart
+          flutter analyze --no-fatal-infos
+
+      - name: টেস্ট
+        run: flutter test
+
+      - name: APK বানানো (টেস্টের জন্য)
+        # debug-স্বাক্ষরিত release APK; Play Store-এর জন্য নিজের
+        # keystore দিয়ে signed AAB লাগবে।
+        run: flutter build apk --release
+
+      - name: APK ডাউনলোডের জন্য রাখা
+        uses: actions/upload-artifact@v4
+        with:
+          name: delivery-hisab-apk
+          path: build/app/outputs/flutter-apk/app-release.apk
